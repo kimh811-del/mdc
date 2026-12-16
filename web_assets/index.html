@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MDC - Music Download Center</title>
+  <link rel="stylesheet" href="/assets/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo">MDC</div>
+        <div>
+          <h1>Music Download Center</h1>
+          <div class="subtitle" data-i18n="subtitle">인터넷 영상 · 오디오 자동 미러링 다운로더</div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span id="engine-badge" class="badge badge-muted" data-i18n="engine_checking">엔진 확인 중...</span>
+        <span id="pause-badge" class="badge badge-ok" data-i18n="status_running">실행 중</span>
+        <button id="btn-toggle-pause" class="btn btn-secondary" data-i18n="btn_pause">일시정지</button>
+        <button id="btn-sync-all" class="btn btn-primary" data-i18n="btn_sync_all">지금 전체 동기화</button>
+      </div>
+    </header>
+
+    <!-- 앱 새 버전 업데이트 알림 배너 -->
+    <section id="app-update-banner" class="card banner-info hidden">
+      <div class="banner-row">
+        <strong id="app-update-text"></strong>
+        <button id="btn-banner-update" class="btn btn-accent btn-sm" data-i18n="btn_apply_app_update">지금 앱 업데이트</button>
+      </div>
+    </section>
+
+    <!-- 필수 모듈 초기 설치 / 업데이트 진행 배너 -->
+    <section id="bootstrap-banner" class="card banner-setup hidden">
+      <div class="banner-head">
+        <h2 id="bootstrap-title"></h2>
+        <p class="hint" data-i18n="banner_bootstrap_desc"></p>
+      </div>
+      <div id="bootstrap-modules-list" class="module-progress-grid"></div>
+    </section>
+
+    <!-- 상단 단발성 다운로드 바 -->
+    <section class="quick-bar card">
+      <form id="quick-download-form" class="quick-form">
+        <input
+          type="url"
+          id="quick-url"
+          data-i18n-placeholder="quick_placeholder"
+          placeholder="단발성 다운로드: 인터넷 영상 또는 오디오 URL을 붙여넣으세요..."
+          required
+        />
+        <select id="quick-format">
+          <option value="mp3" data-i18n="fmt_mp3">오디오만 (MP3 + 썸네일)</option>
+          <option value="m4a" data-i18n="fmt_m4a">오디오만 (M4A)</option>
+          <option value="best_mp4" data-i18n="fmt_best_mp4">최고화질 MP4</option>
+          <option value="1080p_mp4" data-i18n="fmt_1080p_mp4">1080p MP4</option>
+        </select>
+        <button type="submit" class="btn btn-accent" data-i18n="btn_quick_download">즉시 다운로드</button>
+      </form>
+    </section>
+
+    <!-- 탭 내비게이션 -->
+    <nav class="tabs">
+      <button class="tab-btn active" data-tab="playlists" data-i18n="tab_playlists">재생목록 관리</button>
+      <button class="tab-btn" data-tab="queue" data-i18n="tab_queue">작업 큐 &amp; 실시간 로그</button>
+      <button class="tab-btn" data-tab="settings" data-i18n="tab_settings">설정</button>
+    </nav>
+
+    <!-- 1. 재생목록 관리 탭 -->
+    <main id="tab-playlists" class="tab-panel active">
+      <div class="panel-header">
+        <h2 data-i18n="sec_playlists">구독 재생목록</h2>
+        <button id="btn-open-playlist-modal" class="btn btn-primary" data-i18n="btn_add_playlist">+ 재생목록 추가</button>
+      </div>
+      <div id="playlists-container" class="playlist-grid"></div>
+    </main>
+
+    <!-- 2. 작업 큐 & 실시간 로그 탭 -->
+    <main id="tab-queue" class="tab-panel">
+      <div class="queue-layout">
+        <section class="card">
+          <div class="panel-header">
+            <h2 data-i18n="sec_jobs">작업 큐 및 이력</h2>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button id="btn-retry-failed" class="btn btn-primary btn-sm" data-i18n="btn_retry_failed">실패 항목 모두 재시도</button>
+              <button id="btn-clear-completed" class="btn btn-secondary btn-sm" data-i18n="btn_clear_completed">완료 항목 비우기</button>
+              <button id="btn-refresh-jobs" class="btn btn-secondary btn-sm" data-i18n="btn_refresh">새로고침</button>
+            </div>
+          </div>
+          <div id="jobs-summary" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;"></div>
+          <div id="active-progress-list" class="progress-list"></div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th data-i18n="th_status">상태</th>
+                  <th data-i18n="th_title">제목 / URL</th>
+                  <th data-i18n="th_format">포맷</th>
+                  <th data-i18n="th_time">시각</th>
+                  <th data-i18n="th_action">작업</th>
+                </tr>
+              </thead>
+              <tbody id="jobs-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card log-card">
+          <div class="panel-header">
+            <h2 data-i18n="sec_logs">실시간 로그</h2>
+            <button id="btn-clear-logs" class="btn btn-secondary btn-sm" data-i18n="btn_clear">비우기</button>
+          </div>
+          <div id="log-stream" class="log-box"></div>
+        </section>
+      </div>
+    </main>
+
+    <!-- 3. 설정 탭 -->
+    <main id="tab-settings" class="tab-panel">
+      <div class="settings-grid">
+        <section class="card">
+          <h2 data-i18n="sec_general_settings">일반 및 다운로드 설정</h2>
+          <form id="settings-form" class="form-stack" style="margin-top:12px;">
+            <label>
+              <span data-i18n="lbl_default_dir">기본 저장 폴더</span>
+              <div class="input-with-btn">
+                <input type="text" id="set-default-dir" required />
+                <button type="button" id="btn-pick-default-dir" class="btn btn-secondary" data-i18n="btn_pick_folder">폴더 선택</button>
+              </div>
+            </label>
+            <div class="form-row">
+              <label>
+                <span data-i18n="lbl_concurrency">동시 다운로드 수</span>
+                <input type="number" id="set-concurrency" min="1" max="8" required />
+              </label>
+              <label>
+                <span data-i18n="lbl_port">웹 서버 포트 (변경 시 재시작 필요)</span>
+                <input type="number" id="set-port" min="1024" max="65535" required />
+              </label>
+            </div>
+            <div class="form-row">
+              <label>
+                <span data-i18n="lbl_grace_count">누락 삭제 유예 횟수 (회)</span>
+                <input type="number" id="set-grace-count" min="1" max="20" required />
+              </label>
+              <label>
+                <span data-i18n="lbl_update_hours">yt-dlp 자동 업데이트 주기 (시간, 0=끔)</span>
+                <input type="number" id="set-update-hours" min="0" max="720" required />
+              </label>
+            </div>
+            <label>
+              <span data-i18n="lbl_language">표시 언어</span>
+              <select id="set-language">
+                <option value="auto" data-i18n="lang_auto">자동 (Windows 언어 따름)</option>
+                <option value="ko">한국어</option>
+                <option value="en">English</option>
+              </select>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="set-lan-access" />
+              <span data-i18n="lbl_lan_access">LAN 접속 허용</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="set-autostart" />
+              <span data-i18n="lbl_autostart">Windows 시작 시 자동 실행</span>
+            </label>
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary" data-i18n="btn_save_settings">설정 저장</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="card">
+          <h2 data-i18n="sec_engine_cookie">모듈 및 앱 업데이트 관리</h2>
+          <div class="engine-info" style="margin-top:12px;">
+            <div class="info-row">
+              <div><strong data-i18n="lbl_app_version">현재 앱 버전:</strong> <span id="info-app-ver">-</span></div>
+              <div style="display:flex;gap:6px;">
+                <button type="button" id="btn-check-app-update" class="btn btn-secondary btn-sm" data-i18n="btn_check_app_update">앱 업데이트 확인</button>
+                <button type="button" id="btn-apply-app-update" class="btn btn-accent btn-sm hidden" data-i18n="btn_apply_app_update">지금 앱 업데이트</button>
+              </div>
+            </div>
+            <div class="info-row">
+              <div><strong data-i18n="lbl_ytdlp_ver">yt-dlp 버전:</strong> <span id="info-ytdlp-ver">-</span></div>
+              <button type="button" class="btn btn-danger btn-sm" onclick="deleteModule('ytdlp')" data-i18n="btn_delete">삭제</button>
+            </div>
+            <div class="info-row">
+              <div><strong data-i18n="lbl_ffmpeg_status">ffmpeg 상태:</strong> <span id="info-ffmpeg-ok">-</span></div>
+              <button type="button" class="btn btn-danger btn-sm" onclick="deleteModule('ffmpeg')" data-i18n="btn_delete">삭제</button>
+            </div>
+            <div class="info-row">
+              <div><strong data-i18n="lbl_deno_status">deno (JS 런타임):</strong> <span id="info-deno-ok">-</span></div>
+              <button type="button" class="btn btn-danger btn-sm" onclick="deleteModule('deno')" data-i18n="btn_delete">삭제</button>
+            </div>
+            <div><strong data-i18n="lbl_data_dir">데이터 경로:</strong> <span id="info-data-dir">-</span></div>
+          </div>
+          <div class="form-actions" style="margin-top: 12px; flex-wrap:wrap;">
+            <button id="btn-install-modules" class="btn btn-primary btn-sm" data-i18n="btn_install_modules">누락 모듈 설치</button>
+            <button id="btn-update-ytdlp" class="btn btn-accent btn-sm" data-i18n="btn_update_ytdlp">yt-dlp 수동 업데이트</button>
+            <button id="btn-delete-all-modules" class="btn btn-danger btn-sm" data-i18n="btn_delete_all_modules">전체 모듈 삭제</button>
+          </div>
+
+          <hr class="divider" />
+
+          <h3 data-i18n="sec_cookies">cookies.txt</h3>
+          <p class="hint" data-i18n="hint_cookies"></p>
+          <div class="form-stack">
+            <label>
+              <span data-i18n="lbl_cookies_path">현재 쿠키 경로</span>
+              <input type="text" id="set-cookies-path" data-i18n-placeholder="ph_cookies_path" />
+            </label>
+            <div class="form-row">
+              <input type="file" id="cookies-file-input" accept=".txt" />
+              <button type="button" id="btn-upload-cookies" class="btn btn-secondary" data-i18n="btn_upload_cookies">쿠키 업로드</button>
+            </div>
+          </div>
+
+          <hr class="divider" />
+
+          <h3 data-i18n="sec_danger" style="color:#f87171;">앱 제거</h3>
+          <p class="hint" data-i18n="hint_uninstall"></p>
+          <div class="form-actions">
+            <button type="button" id="btn-open-uninstall" class="btn btn-danger" data-i18n="btn_open_uninstall">현재 앱 삭제(제거)</button>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- 재생목록 추가/수정 모달 -->
+  <div id="playlist-modal" class="modal hidden">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content card">
+      <div class="panel-header">
+        <h2 id="modal-title" data-i18n="modal_add_playlist">재생목록 추가</h2>
+        <button id="btn-close-modal" class="btn btn-secondary btn-sm" data-i18n="btn_close">닫기</button>
+      </div>
+      <form id="playlist-form" class="form-stack">
+        <input type="hidden" id="pl-id" />
+        <label>
+          <span data-i18n="lbl_pl_url">재생목록 URL</span>
+          <input type="url" id="pl-url" data-i18n-placeholder="ph_pl_url" required />
+        </label>
+        <div class="form-row">
+          <label>
+            <span data-i18n="lbl_pl_alias">별칭</span>
+            <input type="text" id="pl-alias" data-i18n-placeholder="ph_pl_alias" />
+          </label>
+          <label>
+            <span data-i18n="lbl_pl_interval">동기화 주기 (분)</span>
+            <input type="number" id="pl-interval" min="5" max="10080" value="60" required />
+          </label>
+        </div>
+        <label>
+          <span data-i18n="lbl_pl_save_dir">저장 폴더 (기본: 메인 다운로드 폴더)</span>
+          <div class="input-with-btn">
+            <input type="text" id="pl-save-dir" data-i18n-placeholder="ph_pl_save_dir" />
+            <button type="button" id="btn-pick-pl-dir" class="btn btn-secondary" data-i18n="btn_pick_folder">폴더 선택</button>
+          </div>
+        </label>
+        <label class="checkbox-row">
+          <input type="checkbox" id="pl-use-subfolder" checked />
+          <span data-i18n="lbl_pl_use_subfolder">선택한 폴더 안에 재생목록 이름(별칭) 폴더 자동 생성</span>
+        </label>
+        <div id="pl-path-preview" class="path-preview"></div>
+        <div class="form-row">
+          <label>
+            <span data-i18n="lbl_pl_format">포맷 프리셋</span>
+            <select id="pl-format">
+              <option value="mp3" data-i18n="fmt_mp3_full">오디오만 (MP3 + 썸네일/메타데이터)</option>
+              <option value="m4a" data-i18n="fmt_m4a">오디오만 (M4A)</option>
+              <option value="best_mp4" data-i18n="fmt_best_mp4">최고화질 MP4</option>
+              <option value="1080p_mp4" data-i18n="fmt_1080p_mp4">1080p MP4</option>
+            </select>
+          </label>
+          <label>
+            <span data-i18n="lbl_pl_mirror">미러링 삭제 옵션</span>
+            <select id="pl-mirror-mode">
+              <option value="trash" data-i18n="mirror_trash">휴지통으로 이동 (기본값)</option>
+              <option value="permanent" data-i18n="mirror_permanent">영구 삭제</option>
+              <option value="none" data-i18n="mirror_none">사용 안 함</option>
+            </select>
+          </label>
+        </div>
+        <div class="form-row">
+          <label>
+            <span data-i18n="lbl_pl_keep_limit">보관 개수 제한</span>
+            <input type="number" id="pl-keep-limit" min="0" max="5000" value="0" />
+          </label>
+          <div class="checkbox-group">
+            <label class="checkbox-row">
+              <input type="checkbox" id="pl-enabled" checked />
+              <span data-i18n="lbl_pl_enabled">자동 동기화 활성화</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="pl-sponsorblock" />
+              <span data-i18n="lbl_pl_sponsorblock">SponsorBlock 구간 제거</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="pl-delete-unavail" checked />
+              <span data-i18n="lbl_pl_delete_unavail">[Deleted/Private] 영상도 삭제</span>
+            </label>
+          </div>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary" data-i18n="btn_save">저장</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 앱 삭제 확인 모달 -->
+  <div id="uninstall-modal" class="modal hidden">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content card">
+      <div class="panel-header">
+        <h2 data-i18n="modal_uninstall_title" style="color:#f87171;">현재 앱 삭제(제거)</h2>
+        <button id="btn-close-uninstall" class="btn btn-secondary btn-sm" data-i18n="btn_close">닫기</button>
+      </div>
+      <p class="hint" data-i18n="uninstall_desc"></p>
+      <div class="form-stack" style="margin-top:12px;">
+        <label class="checkbox-row">
+          <input type="checkbox" id="chk-uninstall-modules" checked />
+          <span data-i18n="chk_remove_modules">추가 설치된 모듈 및 설정/DB 함께 삭제 (권장)</span>
+        </label>
+        <label class="checkbox-row">
+          <input type="checkbox" id="chk-uninstall-downloads" />
+          <span data-i18n="chk_remove_downloads">다운로드된 음악/영상 파일 폴더도 함께 삭제</span>
+        </label>
+        <div class="form-actions" style="margin-top:12px;">
+          <button type="button" id="btn-cancel-uninstall" class="btn btn-secondary" data-i18n="btn_cancel">취소</button>
+          <button type="button" id="btn-confirm-uninstall" class="btn btn-danger" data-i18n="btn_confirm_uninstall">삭제 실행</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container"></div>
+  <script src="/assets/i18n.js"></script>
+  <script src="/assets/app.js"></script>
+</body>
+</html>
