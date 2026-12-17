@@ -27,7 +27,8 @@ impl AppPaths {
         let portable_data = exe_dir.join("data");
         let portable_marker = exe_dir.join("portable.txt");
 
-        let data_dir = if portable_data.exists() || portable_marker.exists() {
+        let portable_mode = portable_data.exists() || portable_marker.exists();
+        let data_dir = if portable_mode {
             portable_data
         } else {
             let local_app_data = std::env::var_os("LOCALAPPDATA")
@@ -38,7 +39,13 @@ impl AppPaths {
 
         let bin_dir = data_dir.join("bin");
         let temp_dir = data_dir.join("temp");
-        let default_downloads_dir = data_dir.join("downloads");
+        let default_downloads_dir = if portable_mode {
+            data_dir.join("downloads")
+        } else {
+            resolve_documents_dir()
+                .unwrap_or_else(|| exe_dir.to_path_buf())
+                .join(APP_NAME)
+        };
         std::fs::create_dir_all(&data_dir)?;
         std::fs::create_dir_all(&bin_dir)?;
         std::fs::create_dir_all(&temp_dir)?;
@@ -69,6 +76,25 @@ impl AppPaths {
     pub fn deno_path(&self) -> PathBuf {
         self.bin_dir.join("deno.exe")
     }
+}
+
+/// Windows 공식 API로 현재 사용자의 내 문서(Documents) 폴더 경로 조회
+fn resolve_documents_dir() -> Option<PathBuf> {
+    unsafe {
+        use windows::Win32::System::Com::CoTaskMemFree;
+        use windows::Win32::UI::Shell::{FOLDERID_Documents, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
+
+        if let Ok(pwstr) = SHGetKnownFolderPath(&FOLDERID_Documents, KF_FLAG_DEFAULT, None) {
+            let path = pwstr.to_string().ok().map(PathBuf::from);
+            CoTaskMemFree(Some(pwstr.0 as *const _));
+            if let Some(p) = path {
+                if !p.as_os_str().is_empty() {
+                    return Some(p);
+                }
+            }
+        }
+    }
+    std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join("Documents"))
 }
 
 /// Windows 네이티브 탐색기 폴더 선택 대화상자 (전용 STA 스레드에서 실행)
