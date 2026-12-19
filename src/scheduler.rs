@@ -219,17 +219,41 @@ impl SyncScheduler {
             remote_ids.insert(entry.video_id.clone());
         }
 
-        // 1. 신규 또는 로컬 파일 유실 영상 큐 등록
+        // 1. 신규 또는 로컬 파일 유실 영상 큐 등록 (단, 저장 폴더에 이미 같은 제목 파일이 있으면 즉시 완료 인식)
         let existing_map: std::collections::HashMap<String, _> = existing
             .iter()
             .map(|v| (v.video_id.clone(), v))
             .collect();
+        let disk_files = crate::downloader::scan_existing_media_map(
+            Path::new(&pl.save_dir),
+            &pl.format_preset,
+        );
 
         let mut enqueued = 0usize;
+        let mut matched_existing = 0usize;
         for entry in &entries {
             if pl.keep_limit > 0 && entry.index > pl.keep_limit {
                 continue;
             }
+            let check_existing_on_disk = match existing_map.get(&entry.video_id) {
+                None => true,
+                Some(rec) => rec.status != "completed" && rec.status != "unavailable",
+            };
+            if check_existing_on_disk {
+                let key = crate::downloader::normalize_title_key(&entry.title);
+                if let Some(existing_path) = disk_files.get(&key) {
+                    self.db.upsert_video_completed(
+                        pl.id,
+                        &entry.video_id,
+                        &entry.title,
+                        entry.index,
+                        existing_path,
+                    )?;
+                    matched_existing += 1;
+                    continue;
+                }
+            }
+
             let need_download = match existing_map.get(&entry.video_id) {
                 None => true,
                 Some(rec) => {
@@ -274,6 +298,17 @@ impl SyncScheduler {
                 )?;
                 enqueued += 1;
             }
+        }
+
+        if matched_existing > 0 {
+            let _ = self.tx.send(SseEvent::PlaylistUpdate { playlist_id: pl.id });
+            self.emit_log(
+                "info",
+                format!(
+                    "[{}] 기존 저장 파일 {}개를 DB 완료 상태로 자동 연결했습니다.",
+                    pl.alias, matched_existing
+                ),
+            );
         }
 
         if enqueued > 0 {

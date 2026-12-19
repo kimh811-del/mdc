@@ -121,11 +121,13 @@ pub fn run_tray_loop(
     menu.append(&PredefinedMenuItem::separator())?;
     menu.append(&item_quit)?;
 
-    let _tray_icon = TrayIconBuilder::new()
-        .with_menu(Box::new(menu))
-        .with_tooltip(APP_DISPLAY_NAME)
-        .with_icon(icon)
-        .build()?;
+    let mut tray_icon = Some(
+        TrayIconBuilder::new()
+            .with_menu(Box::new(menu))
+            .with_tooltip(APP_DISPLAY_NAME)
+            .with_icon(icon)
+            .build()?,
+    );
 
     let id_open: MenuId = item_open.id().clone();
     let id_sync: MenuId = item_sync.id().clone();
@@ -197,6 +199,7 @@ pub fn run_tray_loop(
                     let next = item_autostart.is_checked();
                     let _ = set_autostart(next);
                 } else if ev.id == id_quit {
+                    tray_icon.take();
                     shutdown.cancel();
                     if timer_id != 0 {
                         KillTimer(std::ptr::null_mut(), timer_id);

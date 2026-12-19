@@ -30,7 +30,13 @@ pub struct AppState {
     pub shutdown: CancellationToken,
 }
 
-pub async fn run_server(state: AppState, host: &str, port: u16, shutdown: CancellationToken) {
+pub async fn run_server(
+    state: AppState,
+    host: &str,
+    port: u16,
+    open_browser_on_bind: bool,
+    shutdown: CancellationToken,
+) {
     let app = Router::new()
         .route("/api/download", post(api::quick_download))
         .route("/api/playlists", get(api::list_playlists).post(api::create_playlist))
@@ -69,6 +75,10 @@ pub async fn run_server(state: AppState, host: &str, port: u16, shutdown: Cancel
     match tokio::net::TcpListener::bind(&addr).await {
         Ok(listener) => {
             tracing::info!("웹 대시보드 서버 시작: http://{}", addr);
+            if open_browser_on_bind {
+                let url = format!("http://127.0.0.1:{port}");
+                let _ = open::that(url);
+            }
             let _ = axum::serve(listener, app)
                 .with_graceful_shutdown(async move {
                     shutdown.cancelled().await;

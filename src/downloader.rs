@@ -244,6 +244,19 @@ impl DownloadManager {
 
     async fn run_ytdlp_download(&self, job: &JobRecord, cancel: CancellationToken) -> Result<String> {
         std::fs::create_dir_all(&job.save_dir)?;
+
+        // 저장 폴더에 동일한 제목의 정상 파일이 이미 존재하면 다운로드 건너뛰기
+        if let Some(existing_path) =
+            find_existing_media_file(Path::new(&job.save_dir), &job.title, &job.format_preset)
+        {
+            let path_str = normalize_file_path_nfc(&existing_path.to_string_lossy());
+            let _ = self.tx.send(SseEvent::Log {
+                level: "info".to_string(),
+                message: format!("기존 파일 확인됨(건너뜀): {}", path_str),
+            });
+            return Ok(path_str);
+        }
+
         let job_temp_dir = self.paths.temp_dir.join(format!("job_{}", job.id));
         let _ = std::fs::remove_dir_all(&job_temp_dir);
         std::fs::create_dir_all(&job_temp_dir)?;
@@ -496,4 +509,72 @@ fn normalize_file_path_nfc(path_str: &str) -> String {
     } else {
         path_str.to_string()
     }
+}
+
+pub fn expected_extension(format_preset: &str) -> &'static str {
+    match format_preset {
+        "mp3" => "mp3",
+        "m4a" => "m4a",
+        _ => "mp4",
+    }
+}
+
+/// yt-dlp의 Windows 파일명 치환 규칙 및 NFC를 반영한 비교용 키 생성
+pub fn normalize_title_key(s: &str) -> String {
+    let nfc: String = s.trim().nfc().collect();
+    nfc.chars()
+        .map(|c| match c {
+            '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => ' ',
+            '⧸' | '＼' | '：' | '＊' | '？' | '＂' | '＜' | '＞' | '｜' => ' ',
+            _ => c,
+        })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+pub fn scan_existing_media_map(dir: &Path, format_preset: &str) -> std::collections::HashMap<String, String> {
+    let mut map = std::collections::HashMap::new();
+    let target_ext = expected_extension(format_preset);
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            if meta.len() == 0 {
+                continue;
+            }
+            let ext_ok = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.eq_ignore_ascii_case(target_ext))
+                .unwrap_or(false);
+            if !ext_ok {
+                continue;
+            }
+            if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                let key = normalize_title_key(stem);
+                if !key.is_empty() {
+                    map.entry(key)
+                        .or_insert_with(|| path.to_string_lossy().to_string());
+                }
+            }
+        }
+    }
+    map
+}
+
+fn find_existing_media_file(dir: &Path, title: &str, format_preset: &str) -> Option<std::path::PathBuf> {
+    let key = normalize_title_key(title);
+    if key.is_empty() || title.starts_with("http://") || title.starts_with("https://") {
+        return None;
+    }
+    let map = scan_existing_media_map(dir, format_preset);
+    map.get(&key).map(std::path::PathBuf::from)
 }

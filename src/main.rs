@@ -34,31 +34,55 @@ fn main() -> anyhow::Result<()> {
 
     updater::cleanup_old_exe();
 
-    // 단일 인스턴스 보장 (중복 실행 시 기존 대시보드 열기)
+    let is_autostart = std::env::args().any(|a| a == "--autostart");
+
+    // 단일 인스턴스 보장 (중복 실행 시 기존 대시보드 열기; 종료 중인 직전 인스턴스면 잠시 대기)
     let mutex_name: Vec<u16> = "Global\\MDC_Music_Download_Center_Mutex\0"
         .encode_utf16()
         .collect();
-    let mutex_handle = unsafe { CreateMutexW(std::ptr::null(), 1, mutex_name.as_ptr()) };
-    let already_running = unsafe { GetLastError() == ERROR_ALREADY_EXISTS };
+    let mut mutex_handle = unsafe { CreateMutexW(std::ptr::null(), 1, mutex_name.as_ptr()) };
+    let mut already_running = unsafe { GetLastError() == ERROR_ALREADY_EXISTS };
 
     let paths = AppPaths::resolve()?;
     let db = Db::open(&paths.db_path, &paths)?;
     let settings = db.get_settings()?;
 
     if already_running {
-        let url = format!("http://127.0.0.1:{}", settings.port);
-        let _ = open::that(url);
-        if !mutex_handle.is_null() {
-            unsafe { CloseHandle(mutex_handle) };
+        // 직전 프로세스가 방금 '종료'되어 정리 중일 수 있으므로 최대 2초간 확인
+        let addr = format!("127.0.0.1:{}", settings.port);
+        let mut server_alive = false;
+        for _ in 0..8 {
+            if std::net::TcpStream::connect(&addr).is_ok() {
+                server_alive = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
         }
-        return Ok(());
+
+        if server_alive {
+            let url = format!("http://127.0.0.1:{}", settings.port);
+            let _ = open::that(url);
+            if !mutex_handle.is_null() {
+                unsafe { CloseHandle(mutex_handle) };
+            }
+            return Ok(());
+        } else {
+            // 직전 프로세스가 막 종료되었으면 새로 시작
+            if !mutex_handle.is_null() {
+                unsafe { CloseHandle(mutex_handle) };
+            }
+            mutex_handle = unsafe { CreateMutexW(std::ptr::null(), 1, mutex_name.as_ptr()) };
+            already_running = false;
+        }
     }
+    let _ = already_running;
 
     let (tx, _rx) = broadcast::channel::<SseEvent>(256);
     let shutdown = CancellationToken::new();
 
     let bootstrap = BootstrapManager::new(paths.clone(), tx.clone());
     let needs_initial_setup = bootstrap.has_missing_modules();
+    let open_browser_on_bind = !is_autostart || needs_initial_setup;
     let downloader = DownloadManager::new(paths.clone(), db.clone(), bootstrap.clone(), tx.clone());
     let scheduler = SyncScheduler::new(
         paths.clone(),
@@ -134,7 +158,7 @@ fn main() -> anyhow::Result<()> {
                     tx,
                     shutdown: shutdown.clone(),
                 };
-                web::run_server(state, &host, port, shutdown.clone()).await;
+                web::run_server(state, &host, port, open_browser_on_bind, shutdown.clone()).await;
 
                 let _ = tokio::join!(dl_task, sched_task);
             });
@@ -143,12 +167,6 @@ fn main() -> anyhow::Result<()> {
 
     let lang = resolve_lang(&settings.language);
     if needs_initial_setup {
-        // 첫 설치 또는 필수 모듈 미설치 시 메인 대시보드를 바로 열어 설치 진행 화면 표시
-        let url = format!("http://127.0.0.1:{}", settings.port);
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(600));
-            let _ = open::that(url);
-        });
         tray::show_toast(
             APP_DISPLAY_NAME,
             text(

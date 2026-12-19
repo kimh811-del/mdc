@@ -155,13 +155,13 @@ pub fn is_autostart_enabled() -> bool {
     false
 }
 
-/// Windows 시작 시 자동 실행 레지스트리 등록/해제
+/// Windows 시작 시 자동 실행 레지스트리 등록/해제 (--autostart 플래그로 조용히 트레이 시작)
 pub fn set_autostart(enabled: bool) -> Result<()> {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     let (key, _) = hkcu.create_subkey(RUN_REG_PATH)?;
     if enabled {
         let exe_path = std::env::current_exe()?;
-        let cmd = format!("\"{}\"", exe_path.display());
+        let cmd = format!("\"{}\" --autostart", exe_path.display());
         key.set_value(APP_NAME, &cmd)?;
     } else {
         let _ = key.delete_value(APP_NAME);

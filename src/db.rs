@@ -439,6 +439,39 @@ impl Db {
         Ok(())
     }
 
+    pub fn upsert_video_completed(
+        &self,
+        playlist_id: i64,
+        video_id: &str,
+        title: &str,
+        playlist_index: i64,
+        local_path: &str,
+    ) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO videos (
+                playlist_id, video_id, title, local_path, playlist_index,
+                status, missed_count, downloaded_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, 'completed', 0, datetime('now'), datetime('now'))
+             ON CONFLICT(playlist_id, video_id) DO UPDATE SET
+                title = CASE WHEN excluded.title != '' THEN excluded.title ELSE videos.title END,
+                local_path = excluded.local_path,
+                playlist_index = excluded.playlist_index,
+                status = 'completed',
+                missed_count = 0,
+                downloaded_at = COALESCE(videos.downloaded_at, datetime('now')),
+                updated_at = datetime('now')",
+            params![playlist_id, video_id, title, local_path, playlist_index],
+        )?;
+        // 동일 곡이 대기 중이었다면 완료 처리
+        conn.execute(
+            "UPDATE jobs SET status = 'completed', local_path = ?1, finished_at = datetime('now')
+             WHERE playlist_id = ?2 AND video_id = ?3 AND status = 'queued'",
+            params![local_path, playlist_id, video_id],
+        )?;
+        Ok(())
+    }
+
     pub fn mark_video_failed(&self, playlist_id: i64, video_id: &str, err: &str) -> Result<()> {
         let lower = err.to_lowercase();
         let is_permanent = lower.contains("video unavailable")
